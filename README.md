@@ -36,7 +36,7 @@ flowchart TD
 原生沉浸式全屏、可隐藏的半透明操作浮层、校准锁定状态、应用启动器矢量/自适应图标、Android 深色主题。
 
 ## 构建
-JDK 17 / Gradle 8.9 / AGP 8.7.3 / Android SDK 35，Android 6.0+。GitHub Actions 在 main 或 v0.2-camera2 分支推送时构建，Artifacts 提供调试 APK 和 SHA256。
+JDK 17 / Gradle 8.9 / AGP 8.7.3 / Android SDK 35，Android 6.0+。GitHub Actions 在 main 或 v0.2-camera2 分支推送时构建，Artifacts 提供固定签名 APK（签名未配置时仅调试 APK）和 SHA256；发布维护者可手动运行 Actions 并勾选 publish。
 - `gradle :app:assembleDebug`
 - `bash build-apk.sh`（已有 Android SDK 的 Linux/macOS）
 - `node --test tests/color.test.cjs`（兼容模式）
