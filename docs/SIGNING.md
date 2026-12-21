@@ -17,6 +17,6 @@
 
 ## 发布
 
-签名配置完成后，打开仓库 Actions → Android APK → Run workflow，选择 main 或 v0.2-camera2，勾选 publish 并运行。流水线签名、校验 APK，按 APK versionName 自动创建对应标签和测试版 Release（已有 Release 不覆盖）。也可推送对应版本标签触发发布。任何签名缺失、不匹配或已有标签指向其他提交时拒绝发布。首次发布仍需检查实际 CI 和真机结果。
+签名配置完成后，打开仓库 Actions → Android APK → Run workflow，选择 `v0.2-camera2`（当前发布源码所在分支，不选择旧版 main），勾选 publish 并运行。流水线签名、校验 APK，按 APK versionName 自动创建对应标签和测试版 Release（已有 Release 不覆盖）。也可推送对应版本标签触发发布。任何签名缺失、不匹配或已有标签指向其他提交时拒绝发布。首次发布仍需检查实际 CI 和真机结果。
 
 本地构建需在仓库外设置 `MEATLIGHT_KEYSTORE`、`MEATLIGHT_KEYSTORE_PASSWORD`，再执行 `bash build-apk.sh`；不设置时仅输出调试 APK。
