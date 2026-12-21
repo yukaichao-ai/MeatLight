@@ -23,11 +23,11 @@ jobs:
           node-version: '22'
       - name: 校色算法回归测试
         run: node --test tests/color.test.cjs
-      - name: RAW 算法回归测试
+      - name: 实时校准与预览算法回归测试
         run: |
-          mkdir -p /tmp/meatlight-raw-tests
-          javac -encoding UTF-8 -d /tmp/meatlight-raw-tests app/src/main/java/com/local/meatlight/RawMath.java tests/RawMathTest.java
-          java -cp /tmp/meatlight-raw-tests com.local.meatlight.RawMathTest
+          mkdir -p /tmp/meatlight-live-tests
+          javac -encoding UTF-8 -d /tmp/meatlight-live-tests app/src/main/java/com/local/meatlight/FastColor.java tests/FastColorTest.java
+          java -cp /tmp/meatlight-live-tests com.local.meatlight.FastColorTest
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
