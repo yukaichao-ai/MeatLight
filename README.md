@@ -1,45 +1,30 @@
-# MeatLight · 肉色校正 V0.1.1
+# MeatLight · 原生相机实验版 0.2.0-alpha1
 
-Android 原型：本地 WebView + Canvas 像素处理。无需网络权限、账号或外部模型；仅使用相机权限和系统文件选择器。内置程序生成的合成色卡，模拟紫红灯光；不包含私人照片或真实肉品照片。
+本分支保留 V0.1.1 兼容界面（点击「兼容/导入照片」），默认启动原生 Camera2。全部计算本地进行，没有 INTERNET 权限，不上传照片，不含用户的原始肉摊照片。
+
+## 当前实现
+- 查询后置相机 RAW / MANUAL_SENSOR / flash 能力，优先 RAW_SENSOR（16-bit 容器、Bayer CFA）；RAW 流无法启动或元数据不匹配时降级到 YUV_420_888，并标明 ISP 已处理。
+- 按传感器时间戳匹配 Image 与 CaptureResult；读取动态或静态黑电平、白电平、有效裁剪区、CFA，处理 row/pixel stride。2×2 Bayer 采样，平均两个绿色像素；最大预览边长 768。未实施全分辨率去马赛克。
+- OpenGL ES 3.0 浮点纹理：线性增益、近似 CCM、亮度和 sRGB Gamma。原始/校正/分屏、自动参考估计、手动点击中性参考锁定、RGB 直方图及无效比例。
+- 锁定曝光/ISO/可用焦距；手动以 2 倍步进调整快门与 ISO，开启/关闭 torch；支持情况取决于设备。
+- RAW + 手动传感器 + flash 时可尝试双帧差分。保持手机和肉品静止，等待环境光/补光采集；确认相同曝光、ISO、焦距（可用时）和补光状态，缩小图上的边缘相关性搜索平移，拒绝低可信配准、过曝、严重负差和弱补光。差分在缩小的线性 Bayer RGB 上进行，不是全分辨率 RAW 差分。紫色像素是无效区，不能解释为肉的真实颜色。
+- DngCreator 将下一帧完整 RAW 与同时间戳 CaptureResult 导出 DNG；不修改原始像素。校正 JPEG 是缩小预览的导出，不是全分辨率色彩校正。
+- 安卓 6.0+；OpenGL ES 3.0 不可用时进入旧版。不同设备的相机 HAL 和 RAW 吞吐量差异显著，暂不保证实时 30 FPS。
 
 ## 使用
+1. 授权相机，观察顶部数据类型和实际处理帧率。若相机不支持 RAW，明确显示 YUV。可切换强制 YUV。
+2. 点击画面中相同光照下的白色砧板/灰卡，锁定参考；调整校色强度、亮度。CCM 开关使用 CaptureResult 提供的近似矩阵（按行归一保持中性），未做完整 DNG 双光源标定，结果不是标准测色。
+3. 在合适距离和稳定姿态下尝试 RAW 补光差分。如果设备不能报告已点亮的补光状态，或曝光不匹配，算法会超时/拒绝，不会把结果伪装成成功。结果冻结，可重新点击参考物、保存校正图；点击恢复实时继续。
+4. 导出完整 DNG 可供外部软件分析；导入照片使用旧版。保存由系统文件选择器管理。
+5. 肉色不能单独用于判定新鲜或食品安全。光谱缺失、色卡误选、LED 闪烁、移动、通道饱和及手机闪光灯色偏都影响结果。
 
-1. 点击「开启相机」；若浏览器或 WebView 不允许相机，则导入刚拍的照片。
-2. 点击画面上同一光照下的白色砧板或中性灰色参考物，自动锁定参考 RGB。不要点击肉、过曝反光或阴影。
-3. 使用「原图对照」切换分屏、原图、校正画面。调节校色强度和亮度。
-4. 可用时开启补光，重新校准。关闭实时相机会保留最后一帧。
-5. 保存校正 JPEG；原文件不被覆盖。最大处理边长：相机 960 像素、导入 1800 像素。
+## 构建与测试
+GitHub Actions `Android APK` 在 main / v0.2-camera2 推送或 PR 时运行。JDK 17 / Gradle 8.9 / AGP 8.7.3 / Android SDK 35。修复 V0.1.1 的 sdkmanager 不在 PATH 问题：先用 setup-android 配置 SDK。产物为 `MeatLight-Android-debug`，含调试 APK、SHA256、权限清单。
+- 旧版算法测试：`node --test tests/color.test.cjs`
+- RAW 算法测试：`mkdir -p /tmp/meatlight-tests && javac -d /tmp/meatlight-tests app/src/main/java/com/local/meatlight/RawMath.java tests/RawMathTest.java && java -cp /tmp/meatlight-tests com.local.meatlight.RawMathTest`
+- 本地 Gradle：`gradle :app:assembleDebug`
+- 本地 SDK 工具：`bash build-apk.sh`（需要 Android SDK、JDK、zip）
+- 调试签名由构建环境生成，升级安装可能需要先卸载旧版本。正式发布应配置长期签名。未添加开源许可证，留待仓库所有者决定。
 
-## GitHub Actions 构建与发布
-
-- 将本目录的全部内容（含隐藏目录 `.github`）提交到 `main`，自动运行算法回归测试，使用 JDK 17、Gradle 8.9、AGP 8.7.3 与 SDK 35 构建调试 APK。
-- 在仓库 Actions → Android APK → 成功的运行 → Artifacts 下载 `MeatLight-Android-debug`，解压后安装 `MeatLight-debug.apk`。也可手动运行 workflow。
-- 需要发布测试版时，在源码版本与标签一致的前提下推送 `v0.1.1` 标签；构建成功后自动创建 GitHub prerelease，并附 APK 和 SHA256。常规提交不会创建 Release。
-- 流水线验证签名并检查 APK 不含 INTERNET 权限。调试签名由 CI 临时生成，后续构建的签名可能不同；安装升级失败时需卸载旧版。正式发布前应由维护者配置持久签名密钥（勿提交私钥）。
-- 本地快速测试：`node --test tests/color.test.cjs`。
-
-开源许可证由仓库所有者决定；本包未擅自添加许可证。当前为公开仓库，仅提交脱敏源码。
-
-## Android 构建
-
-要求 Android Studio（支持 AGP 8.7.3）、JDK 17、Gradle 8.9，Android SDK Platform 35。最低 Android 6.0（API 23），targetSdk 34。兼容性依赖系统 WebView 实现，旧系统或旧 WebView 可能不支持实时摄像头。
-
-- Android Studio：打开本目录，完成 Gradle Sync，Build > Build Bundle(s) / APK(s) > Build APK(s)，输出 `app/build/outputs/apk/debug/app-debug.apk`。
-- Linux/macOS 如已安装 Android SDK、Java、zip：`bash build-apk.sh`。脚本使用 aapt2、javac、d8、zipalign、apksigner，输出 `build/MeatLight-v0.1.1.apk`；使用项目目录下单独生成的调试签名，不需 sudo，不安装依赖。
-- 可配置 `ANDROID_HOME`（或 `ANDROID_SDK_ROOT`）、`ANDROID_PLATFORM`、`BUILD_TOOLS`。
-- 安装：`adb install -r build/MeatLight-v0.1.1.apk`，或在手机上打开 APK。
-- 网页版即 `app/src/main/assets/index.html`，可单独用浏览器打开。实时相机需要浏览器允许相机且页面处于安全上下文。若本地 HTML 被限制，照片导入仍可使用；在可信 HTTPS 或本地 localhost 环境下可以验证实时相机。
-
-## 算法
-
-- 由 sRGB 查表转线性 RGB；在亮度较高、局部纹理变化小的区域，通过色度投票估计参考光源；自动估计并不保证选中白色物体。
-- 点击校准取参考区域各通道中位数，按参考线性 RGB 计算通道增益（限制为 0.2–12）；在线性空间应用增益与亮度补偿，再转回 sRGB。校色强度 0% 时，在亮度补偿为 0 EV 的条件下像素恒等。
-- 实时画面目标约 15 FPS（设备相关，非实测手机帧率），相机接口支持时可开关 torch。
-- 本版仅对已有 RGB 信号进行估算，并不恢复缺失光谱。补光是打开相机灯，不是闪光/环境光双帧差分；后续如需提高精度，应实现 Camera2 RAW、固定 AE/AWB/曝光、同步双帧和标定。
-- 色彩不是食品安全检测，不应根据校正结果单独判断肉是否新鲜。
-
-## 本次验收与限制
-
-V0.1 曾在桌面 Chromium 中用内置图及原图完成测试：自动估算、点击校准、原图/校正/分屏切换、强度为 0% 时像素恒等、导入照片、保存 JPEG。用合成 Canvas 视频流验证实时处理和冻结最后一帧；这不等同于真机摄像头测试。测试过程中无 JS 异常。原图手动校准样点约从 RGB (231,97,244) 变为 (234,236,236)。
-
-V0.1.1 已将真实示例图替换为合成色卡，新增 GitHub Actions 构建及 7 项 Node.js 算法回归测试（全部通过）。当前环境没有 Android SDK，尚未编译 APK，尚无安卓真机验收。
+## 验收边界
+本次为实验版源码，CI 编译、算法测试、Camera2 真机采集、OpenGL 驱动、DNG 写入、补光状态和实际色差须分别验证。静态数学测试不能替代真机测试。暂无实际肉品的标准白光对照数据。详见 docs/RAW-VALIDATION.md。

@@ -1,7 +1,7 @@
 name: Android APK
 on:
   push:
-    branches: [main]
+    branches: [main, v0.2-camera2]
     tags: ['v*']
   pull_request:
     branches: [main]
@@ -23,11 +23,19 @@ jobs:
           node-version: '22'
       - name: 校色算法回归测试
         run: node --test tests/color.test.cjs
+      - name: RAW 算法回归测试
+        run: |
+          mkdir -p /tmp/meatlight-raw-tests
+          javac -encoding UTF-8 -d /tmp/meatlight-raw-tests app/src/main/java/com/local/meatlight/RawMath.java tests/RawMathTest.java
+          java -cp /tmp/meatlight-raw-tests com.local.meatlight.RawMathTest
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
       - name: 安装 Android SDK 组件
-        run: sdkmanager 'platforms;android-35' 'build-tools;34.0.0'
+        run: |
+          command -v sdkmanager
+          sdkmanager --install 'platforms;android-35' 'build-tools;34.0.0'
       - name: 编译测试 APK
         run: gradle --no-daemon :app:assembleDebug
       - name: 签名与权限检查
