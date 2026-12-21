@@ -1,13 +1,14 @@
 name: Android APK
 on:
   push:
-    branches: [main]
+    branches: [main, v0.2-camera2]
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
     inputs:
       publish:
-        description: '发布固定签名测试版（请选择 v0.2-camera2 分支）'
+        description: '发布固定签名测试版（默认选择 main，自动创建版本标签）'
         type: boolean
         default: false
 permissions:
@@ -16,12 +17,10 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      fixed: ${{ steps.sign.outputs.fixed }}
+      version: ${{ steps.verify.outputs.version }}
     steps:
-      - name: 防止发布旧版 main
-        if: github.event_name == 'workflow_dispatch' && inputs.publish
-        run: |
-          echo '当前 main 是兼容原型。请在 Run workflow 选择 v0.2-camera2 分支发布。' >&2
-          exit 1
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
@@ -32,6 +31,11 @@ jobs:
           node-version: '22'
       - name: 校色算法回归测试
         run: node --test tests/color.test.cjs
+      - name: 实时校准与预览算法回归测试
+        run: |
+          mkdir -p /tmp/meatlight-live-tests
+          javac -encoding UTF-8 -d /tmp/meatlight-live-tests app/src/main/java/com/local/meatlight/FastColor.java tests/FastColorTest.java
+          java -cp /tmp/meatlight-live-tests com.local.meatlight.FastColorTest
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
@@ -40,23 +44,118 @@ jobs:
           packages: 'platform-tools'
       - name: 安装 Android SDK 组件
         run: sdkmanager --install 'platforms;android-35' 'build-tools;34.0.0'
-      - name: 编译测试 APK
-        run: gradle --no-daemon :app:assembleDebug
-      - name: 签名与权限检查
+      - name: 编译 APK
+        run: gradle --no-daemon :app:assembleDebug :app:assembleRelease
+      - name: 固定签名
+        id: sign
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v0.2-camera2' || startsWith(github.ref, 'refs/tags/v'))
+        shell: bash
+        env:
+          MEATLIGHT_KEYSTORE_B64: ${{ secrets.MEATLIGHT_KEYSTORE_B64 }}
+          MEATLIGHT_KEYSTORE_PASSWORD: ${{ secrets.MEATLIGHT_KEYSTORE_PASSWORD }}
+          PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ -z "$MEATLIGHT_KEYSTORE_B64" && -z "$MEATLIGHT_KEYSTORE_PASSWORD" ]]; then
+            if [[ "$GITHUB_REF_TYPE" == tag || "$PUBLISH" == true ]]; then
+              echo '发布被阻止：请先配置固定签名 Secrets' >&2; exit 1
+            fi
+            echo 'fixed=false' >> "$GITHUB_OUTPUT"
+            echo '签名未配置，仅允许调试构建'
+            exit 0
+          fi
+          if [[ -z "$MEATLIGHT_KEYSTORE_B64" || -z "$MEATLIGHT_KEYSTORE_PASSWORD" ]]; then
+            echo '签名配置不完整' >&2; exit 1
+          fi
+          tmp="$(mktemp -d "$RUNNER_TEMP/meatlight-key.XXXXXX")"
+          trap 'rm -rf "$tmp"' EXIT
+          printf '%s' "$MEATLIGHT_KEYSTORE_B64" | base64 --decode > "$tmp/release.p12"
+          unset MEATLIGHT_KEYSTORE_B64
+          export MEATLIGHT_KEYSTORE="$tmp/release.p12"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          mkdir -p dist
+          bash scripts/sign-apk.sh app/build/outputs/apk/release/app-release-unsigned.apk dist/MeatLight.apk
+          echo 'fixed=true' >> "$GITHUB_OUTPUT"
+      - name: 仅非发布任务允许调试签名
+        if: steps.sign.outputs.fixed != 'true'
         shell: bash
         run: |
           set -euo pipefail
+          [[ "$GITHUB_REF_TYPE" != tag ]] || { echo '拒绝发布调试签名 APK' >&2; exit 1; }
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/MeatLight-debug.apk
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose dist/MeatLight-debug.apk
-          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump permissions dist/MeatLight-debug.apk | tee dist/permissions.txt
-          if grep -q "android.permission.INTERNET" dist/permissions.txt; then
+      - name: 校验签名、版本与权限
+        id: verify
+        shell: bash
+        env:
+          FIXED: ${{ steps.sign.outputs.fixed }}
+          PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          bt="$ANDROID_HOME/build-tools/34.0.0"
+          if [[ "$FIXED" == true ]]; then apk=dist/MeatLight.apk; else apk=dist/MeatLight-debug.apk; fi
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee dist/SIGNATURE.txt
+          if [[ "$FIXED" == true ]]; then
+            actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' dist/SIGNATURE.txt | tr -d '\r\n:' | tr A-F a-f)"
+            expected="$(tr -d '\r\n:' < signing/certificate.sha256 | tr A-F a-f)"
+            [[ "$actual" == "$expected" ]] || { echo '固定签名证书不匹配' >&2; exit 1; }
+          fi
+          "$bt/aapt" dump permissions "$apk" | tee dist/permissions.txt
+          if grep -q 'android.permission.INTERNET' dist/permissions.txt; then
             echo '意外引入网络权限' >&2; exit 1
           fi
-          (cd dist && sha256sum MeatLight-debug.apk > SHA256SUMS.txt)
+          "$bt/aapt" dump badging "$apk" > dist/BUILD.txt
+          version="$(sed -n "s/^package:.*versionName='\([^']*\)'.*$/\1/p" dist/BUILD.txt)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]] || { echo 'APK 版本无效' >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$PUBLISH" == true && "$FIXED" != true ]]; then
+            echo '手动发布必须使用固定签名' >&2; exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$FIXED" == true && "$GITHUB_REF_NAME" == "v$version" ]] || { echo '标签与 APK 版本或签名不一致' >&2; exit 1; }
+          fi
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: MeatLight-Android-debug
+          name: MeatLight-Android-${{ steps.sign.outputs.fixed == 'true' && 'fixed' || 'debug' }}
           path: dist/
           if-no-files-found: error
           retention-days: 30
+  prerelease:
+    if: needs.build.outputs.fixed == 'true' && ((startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.event_name == 'workflow_dispatch' && inputs.publish && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/v0.2-camera2')))
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MeatLight-Android-fixed
+          path: dist
+      - name: 发布固定签名测试版
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ needs.build.outputs.version }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo '该版本已经发布；不覆盖现有 Release，请增加版本号' >&2; exit 1
+          fi
+          # Existing tags must point to this exact commit. For manual runs GitHub
+          # may create the missing lightweight tag when it creates the release.
+          args=(--target "$TARGET_SHA")
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then args=(--verify-tag); else
+            if existing="$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha' 2>/dev/null)"; then
+              [[ "$existing" == "$TARGET_SHA" ]] || { echo '标签已存在且不指向本次提交' >&2; exit 1; }
+              args=(--verify-tag)
+            fi
+          fi
+          gh release create "$TAG" dist/MeatLight.apk dist/SHA256SUMS.txt dist/SIGNATURE.txt dist/BUILD.txt dist/permissions.txt \
+            --repo "$GH_REPO" "${args[@]}" --prerelease --title "MeatLight $TAG (测试版)" \
+            --notes '固定签名测试版。旧临时调试签名用户首次安装可能需卸载旧版；后续同签名版本可覆盖升级。全屏实时校色、锁定校准、高分辨率高帧率、方向修复。真机兼容性仍需验证；颜色不是食品安全判定。'
