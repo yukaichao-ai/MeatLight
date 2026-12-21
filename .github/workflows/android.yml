@@ -1,0 +1,73 @@
+name: Android APK
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 校色算法回归测试
+        run: node --test tests/color.test.cjs
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: 安装 Android SDK 组件
+        run: sdkmanager 'platforms;android-35' 'build-tools;34.0.0'
+      - name: 编译测试 APK
+        run: gradle --no-daemon :app:assembleDebug
+      - name: 签名与权限检查
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/MeatLight-debug.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose dist/MeatLight-debug.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump permissions dist/MeatLight-debug.apk | tee dist/permissions.txt
+          if grep -q "android.permission.INTERNET" dist/permissions.txt; then
+            echo '意外引入网络权限' >&2; exit 1
+          fi
+          (cd dist && sha256sum MeatLight-debug.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MeatLight-Android-debug
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+  prerelease:
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MeatLight-Android-debug
+          path: dist
+      - name: 发布测试版
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          gh release create "$TAG" dist/MeatLight-debug.apk dist/SHA256SUMS.txt \
+            --repo "$GH_REPO" --verify-tag --prerelease --title "MeatLight $TAG (测试版)" \
+            --notes '调试签名测试版，尚未完成安卓真机验收。不同 CI 构建的签名可能变化，升级时可能需要卸载旧版。校色结果不代表食品安全检测。'
