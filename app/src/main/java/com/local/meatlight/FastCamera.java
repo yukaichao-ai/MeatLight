@@ -5,6 +5,7 @@ import android.content.Context;
 import android.graphics.SurfaceTexture;
 import android.hardware.camera2.*;
 import android.hardware.camera2.params.StreamConfigurationMap;
+import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.SystemClock;
@@ -49,7 +50,7 @@ public final class FastCamera {
         if(map==null)return Collections.emptyList();
         Size[] sizes=map.getOutputSizes(SurfaceTexture.class);Range<Integer>[] ranges=c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
         if(sizes==null||ranges==null||ranges.length==0)return Collections.emptyList();
-        Integer o=c.get(CameraCharacteristics.SENSOR_ORIENTATION);int rotation=((o==null?90:o)-displayDegrees+360)%360;
+        Integer o=c.get(CameraCharacteristics.SENSOR_ORIENTATION);int rotation=FastColor.normalizeRotation((o==null?90:o)+displayDegrees);
         List<Mode> out=new ArrayList<>();
         for(Size s:sizes){
             int w=s.getWidth(),h=s.getHeight();if(Math.min(w,h)<360||w>maxTexture||h>maxTexture)continue;
@@ -116,6 +117,9 @@ public final class FastCamera {
         if(device==null||session==null)return;
         CaptureRequest.Builder b=device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);b.addTarget(surface);
         b.set(CaptureRequest.CONTROL_MODE,CaptureRequest.CONTROL_MODE_AUTO);
+        // Avoid automatic HAL rotate/crop; SurfaceTexture's own transform is still honored.
+        if(Build.VERSION.SDK_INT>=31&&contains(chars.get(CameraCharacteristics.SCALER_AVAILABLE_ROTATE_AND_CROP_MODES),CaptureRequest.SCALER_ROTATE_AND_CROP_NONE))
+            b.set(CaptureRequest.SCALER_ROTATE_AND_CROP,CaptureRequest.SCALER_ROTATE_AND_CROP_NONE);
         b.set(CaptureRequest.CONTROL_AE_MODE,CaptureRequest.CONTROL_AE_MODE_ON);
         b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,selected.range);
         b.set(CaptureRequest.CONTROL_AWB_MODE,CaptureRequest.CONTROL_AWB_MODE_AUTO);

@@ -27,21 +27,21 @@ public final class FastPreview extends GLSurfaceView implements GLSurfaceView.Re
     private static final String F=
         "#extension GL_OES_EGL_image_external : require\n"+
         "precision highp float; varying vec2 t; uniform samplerExternalOES cam; uniform mat4 texMatrix;"+
-        "uniform vec4 region; uniform int rotation; uniform vec3 gain; uniform int mode;"+
+        "uniform vec4 region; uniform vec3 gain; uniform int mode;"+
         "vec3 lin(vec3 c){return mix(c/12.92,pow((c+0.055)/1.055,vec3(2.4)),step(vec3(0.04045),c));}"+
         "vec3 enc(vec3 c){c=clamp(c,0.,1.);return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(vec3(.0031308),c));}"+
-        "void main(){vec2 p=region.xy+t*region.zw;vec2 q;"+
-        "if(rotation==90)q=vec2(p.y,p.x);else if(rotation==180)q=vec2(1.-p.x,p.y);else if(rotation==270)q=vec2(1.-p.y,1.-p.x);else q=vec2(p.x,1.-p.y);"+
-        "vec3 c=texture2D(cam,(texMatrix*vec4(q,0.,1.)).xy).rgb;"+
+        "void main(){vec2 p=region.xy+t*region.zw;"+
+        "vec3 c=texture2D(cam,(texMatrix*vec4(p,0.,1.)).xy).rgb;"+
         "if(mode==1||(mode==2&&t.x<.5)){gl_FragColor=vec4(c,1.);return;}"+
         "gl_FragColor=vec4(enc(lin(c)*gain),1.);}";
     private final Listener listener;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final AtomicBoolean pending=new AtomicBoolean();
     private volatile SurfaceTexture texture;
-    private int tex,program,pPos,pUv,uTex,uMatrix,uRegion,uRot,uGain,uMode,maxTexture;
-    private int viewW,viewH,streamW=1920,streamH=1080,rotation=90;
+    private int tex,program,pPos,pUv,uTex,uMatrix,uRegion,uGain,uMode,maxTexture;
+    private int viewW,viewH,streamW=1920,streamH=1080,rotation=90,rotationOffset=0;
     private final float[] transform=new float[16];
+    private volatile FastColor.Mapping mapping;
     private final FloatBuffer vertices=ByteBuffer.allocateDirect(16*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
     private volatile float[] gains={1,1,1};
     private volatile int mode=0;
@@ -59,11 +59,13 @@ public final class FastPreview extends GLSurfaceView implements GLSurfaceView.Re
     }
     private void error(String s){main.post(()->listener.error(s));}
     public void stream(int w,int h,int r){
-        queueEvent(()->{streamW=w;streamH=h;rotation=r;hasFrame=false;timestamp=0;count=0;lastMeter=0;});requestRender();
+        queueEvent(()->{streamW=w;streamH=h;rotation=r;mapping=null;geometry=null;hasFrame=false;timestamp=0;count=0;lastMeter=0;});requestRender();
     }
+    public void rotationOffset(int value){queueEvent(()->{rotationOffset=FastColor.normalizeRotation(value);mapping=null;geometry=null;});requestRender();}
+    public String orientationInfo(){FastColor.Mapping m=mapping;return m==null?"等待纹理":("纹理 "+m.textureRotation+"° / 补偿 "+m.residualRotation+"° / 输出 "+m.width+"×"+m.height);}
     public void style(float[] g,int m,boolean f){gains=g.clone();mode=m;fill=f;requestRender();}
     public boolean hasFrame(){return hasFrame;}
-    public void clear(){queueEvent(()->{hasFrame=false;timestamp=0;count=0;lastMeter=0;});requestRender();}
+    public void clear(){queueEvent(()->{hasFrame=false;mapping=null;geometry=null;timestamp=0;count=0;lastMeter=0;});requestRender();}
     private int compile(int type,String src){
         int s=GLES20.glCreateShader(type);GLES20.glShaderSource(s,src);GLES20.glCompileShader(s);
         int[] ok=new int[1];GLES20.glGetShaderiv(s,GLES20.GL_COMPILE_STATUS,ok,0);
@@ -71,13 +73,13 @@ public final class FastPreview extends GLSurfaceView implements GLSurfaceView.Re
     }
     @Override public void onSurfaceCreated(GL10 gl,EGLConfig config){
         try{
-            if(texture!=null)texture.release();texture=null;hasFrame=false;failed=false;pending.set(false);timestamp=0;count=0;lastMeter=0;
+            if(texture!=null)texture.release();texture=null;hasFrame=false;mapping=null;geometry=null;failed=false;pending.set(false);timestamp=0;count=0;lastMeter=0;
             int a=compile(GLES20.GL_VERTEX_SHADER,V),b=compile(GLES20.GL_FRAGMENT_SHADER,F);
             program=GLES20.glCreateProgram();GLES20.glAttachShader(program,a);GLES20.glAttachShader(program,b);GLES20.glLinkProgram(program);GLES20.glDeleteShader(a);GLES20.glDeleteShader(b);
             int[] ok=new int[1];GLES20.glGetProgramiv(program,GLES20.GL_LINK_STATUS,ok,0);if(ok[0]==0)throw new IllegalStateException(GLES20.glGetProgramInfoLog(program));
             pPos=GLES20.glGetAttribLocation(program,"pos");pUv=GLES20.glGetAttribLocation(program,"uv");
             uTex=GLES20.glGetUniformLocation(program,"cam");uMatrix=GLES20.glGetUniformLocation(program,"texMatrix");
-            uRegion=GLES20.glGetUniformLocation(program,"region");uRot=GLES20.glGetUniformLocation(program,"rotation");
+            uRegion=GLES20.glGetUniformLocation(program,"region");
             uGain=GLES20.glGetUniformLocation(program,"gain");uMode=GLES20.glGetUniformLocation(program,"mode");
             GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE,ok,0);maxTexture=ok[0];
             GLES20.glGenTextures(1,ok,0);tex=ok[0];GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,tex);
@@ -91,13 +93,13 @@ public final class FastPreview extends GLSurfaceView implements GLSurfaceView.Re
         }catch(Exception e){failed=true;error("GPU 预览初始化失败："+e.getMessage());}
     }
     @Override public void onSurfaceChanged(GL10 gl,int w,int h){viewW=w;viewH=h;}
-    private int orientedW(){return rotation==90||rotation==270?streamH:streamW;}
-    private int orientedH(){return rotation==90||rotation==270?streamW:streamH;}
+    private int orientedW(){return mapping.width;}
+    private int orientedH(){return mapping.height;}
     private void draw(int x,int y,int w,int h,float rx,float ry,float rw,float rh,int m,float[] g){
         GLES20.glViewport(x,y,w,h);GLES20.glUseProgram(program);
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,tex);
-        GLES20.glUniform1i(uTex,0);GLES20.glUniformMatrix4fv(uMatrix,1,false,transform,0);
-        GLES20.glUniform4f(uRegion,rx,ry,rw,rh);GLES20.glUniform1i(uRot,rotation);GLES20.glUniform1i(uMode,m);
+        GLES20.glUniform1i(uTex,0);GLES20.glUniformMatrix4fv(uMatrix,1,false,mapping.matrix,0);
+        GLES20.glUniform4f(uRegion,rx,ry,rw,rh);GLES20.glUniform1i(uMode,m);
         GLES20.glUniform3fv(uGain,1,g,0);
         vertices.position(0);GLES20.glVertexAttribPointer(pPos,2,GLES20.GL_FLOAT,false,16,vertices);GLES20.glEnableVertexAttribArray(pPos);
         vertices.position(2);GLES20.glVertexAttribPointer(pUv,2,GLES20.GL_FLOAT,false,16,vertices);GLES20.glEnableVertexAttribArray(pUv);
@@ -110,6 +112,7 @@ public final class FastPreview extends GLSurfaceView implements GLSurfaceView.Re
         try{
             if(pending.getAndSet(false)){
                 texture.updateTexImage();texture.getTransformMatrix(transform);
+                mapping=FastColor.mapping(transform,streamW,streamH,rotation,rotationOffset);
                 long ts=texture.getTimestamp();
                 if(ts!=0&&ts!=timestamp){
                     timestamp=ts;hasFrame=true;count++;
@@ -121,6 +124,7 @@ public final class FastPreview extends GLSurfaceView implements GLSurfaceView.Re
                 }
             }
             if(!hasFrame)return;
+            if(mapping==null)mapping=FastColor.mapping(transform,streamW,streamH,rotation,rotationOffset);
             FastColor.Geometry g=FastColor.geometry(viewW,viewH,orientedW(),orientedH(),fill);geometry=g;
             draw(g.vx,viewH-g.vy-g.vh,g.vw,g.vh,(1-g.sx)/2,(1-g.sy)/2,g.sx,g.sy,mode,gains);
         }catch(Exception e){failed=true;error("实时预览失败："+e.getMessage());}
@@ -130,7 +134,7 @@ public final class FastPreview extends GLSurfaceView implements GLSurfaceView.Re
         FastColor.Geometry g=geometry;float[] pt=g==null?null:g.point(x,y);
         if(pt==null){main.post(()->listener.calibrated(null));return;}
         queueEvent(()->{
-            if(!hasFrame||failed){main.post(()->listener.calibrated(null));return;}
+            if(!hasFrame||failed||mapping==null){main.post(()->listener.calibrated(null));return;}
             try{
                 float rw=Math.min(.06f,Math.max(.012f,32f/orientedW())),rh=Math.min(.06f,Math.max(.012f,32f/orientedH()));
                 float xx=FastColor.clamp(pt[0]-rw/2,0,1-rw),yy=FastColor.clamp(pt[1]-rh/2,0,1-rh);
@@ -143,7 +147,7 @@ public final class FastPreview extends GLSurfaceView implements GLSurfaceView.Re
     /** Snapshot of entire corrected stream, not cropped screen or RAW. Readback only on demand. */
     public void snapshot(){
         queueEvent(()->{
-            if(!hasFrame||failed){error("还没有实时画面");return;}
+            if(!hasFrame||failed||mapping==null){error("还没有实时画面");return;}
             try{
                 int w=orientedW(),h=orientedH();
                 if(w>maxTexture||h>maxTexture||(long)w*h>24000000L)throw new IllegalStateException("当前分辨率超出导出内存限制，请降低预览分辨率");

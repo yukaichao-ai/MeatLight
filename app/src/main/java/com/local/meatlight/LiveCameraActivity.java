@@ -26,7 +26,7 @@ public final class LiveCameraActivity extends Activity {
     private IconButton calibrate,torchButton,compareButton,saveButton;
     private SurfaceTexture target;
     private FastCamera camera;
-    private int maxTexture=4096,epoch,policy=0,compare=0;
+    private int maxTexture=4096,epoch,policy=0,compare=0,rotationOffset=0;
     private List<FastCamera.Mode> modes=Collections.emptyList();
     private FastCamera.Mode selected;
     private String preferred="";
@@ -63,7 +63,7 @@ public final class LiveCameraActivity extends Activity {
         locked=prefs.getBoolean("locked",false);
         for(int i=0;i<3;i++)gain[i]=FastColor.clamp(prefs.getFloat("gain"+i,1),.2f,12f);
         strength=FastColor.clamp(prefs.getFloat("strength",1),0,1.3f);ev=FastColor.clamp(prefs.getFloat("ev",0),-3,3);
-        fill=prefs.getBoolean("fill",true);policy=Math.max(0,Math.min(2,prefs.getInt("policy",0)));preferred=prefs.getString("size","");
+        fill=prefs.getBoolean("fill",true);policy=Math.max(0,Math.min(2,prefs.getInt("policy",0)));preferred=prefs.getString("size","");rotationOffset=FastColor.normalizeRotation(prefs.getInt("rotationOffset",0));
         root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);
         preview=new FastPreview(this,new FastPreview.Listener(){
             @Override public void ready(SurfaceTexture st,int max){target=st;maxTexture=max;if(foreground)restart();}
@@ -96,7 +96,7 @@ public final class LiveCameraActivity extends Activity {
             FrameLayout.LayoutParams q=(FrameLayout.LayoutParams)bottom.getLayoutParams();q.setMargins(dp(10)+l,0,dp(10)+r,dp(10)+z);bottom.setLayoutParams(q);
             return insets;
         });
-        setContentView(root);style();refreshControls();refreshInfo();
+        setContentView(root);preview.rotationOffset(rotationOffset);style();refreshControls();refreshInfo();
         showHint(locked?"已载入上次锁定比例；更换环境光后请重新校准。":"点击画面中的白色砧板或中性灰色物体，自动校准并锁定。");
         if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.CAMERA},REQUEST_CAMERA);
     }
@@ -136,7 +136,7 @@ public final class LiveCameraActivity extends Activity {
     private void overlay(){top.setVisibility(hidden?View.GONE:View.VISIBLE);bottom.setVisibility(hidden?View.GONE:View.VISIBLE);}
     private void showHint(String s){if(hint!=null)hint.setText(s);}
     private void persist(){
-        SharedPreferences.Editor e=prefs.edit().putBoolean("locked",locked).putFloat("strength",strength).putFloat("ev",ev).putBoolean("fill",fill).putInt("policy",policy).putString("size",preferred);
+        SharedPreferences.Editor e=prefs.edit().putBoolean("locked",locked).putFloat("strength",strength).putFloat("ev",ev).putBoolean("fill",fill).putInt("policy",policy).putString("size",preferred).putInt("rotationOffset",rotationOffset);
         for(int i=0;i<3;i++)e.putFloat("gain"+i,gain[i]);e.apply();
     }
     private void style(){if(preview!=null)preview.style(FastColor.effective(gain,strength,ev),compare,fill);}
@@ -192,7 +192,7 @@ public final class LiveCameraActivity extends Activity {
         final int e=epoch;main.postDelayed(()->{if(e==epoch&&awaiting){awaiting=false;locked=false;if(camera!=null)camera.awb(false,false);refreshControls();showHint("校准超时，请重试。");}},3500);
     }
     private void settings(){
-        String[] names={"性能策略 / 分辨率","校色强度与亮度","显示比例","重置校准比例","重新连接相机","导入照片 / 兼容版","关于 MeatLight"};
+        String[] names={"性能策略 / 分辨率","校色强度与亮度","显示比例","重置校准比例","重新连接相机","导入照片 / 兼容版","关于 MeatLight","画面方向修正"};
         new AlertDialog.Builder(this).setTitle("实时取景设置").setItems(names,(d,n)->{
             switch(n){
                 case 0:chooseMode();break;
@@ -201,9 +201,18 @@ public final class LiveCameraActivity extends Activity {
                 case 3:locked=false;awaiting=false;gain=new float[]{1,1,1};strength=1;ev=0;if(camera!=null)camera.awb(false,false);persist();style();refreshControls();showHint("已重置，点击中性参考物校准。");break;
                 case 4:restart();break;
                 case 5:startActivity(new Intent(this,MainActivity.class));break;
-                case 6:new AlertDialog.Builder(this).setTitle("MeatLight 0.3.0-alpha1").setMessage("Camera2 · GPU 实时色彩校正\n相机数据：ISP 处理后的 SurfaceTexture，不使用 RAW。\n采集 "+String.format(Locale.US,"%.1f",cameraFps)+" FPS / 显示 "+String.format(Locale.US,"%.1f",renderedFps)+" FPS\nISO "+iso+" / "+String.format(Locale.US,"%.2f",exposure/1e6)+" ms\n所有运算在手机本地完成。颜色不是食品安全检测。").setPositiveButton("关闭",null).show();break;
+                case 6:new AlertDialog.Builder(this).setTitle("MeatLight 0.3.1-alpha1").setMessage("Camera2 · GPU 实时色彩校正\n相机数据：ISP 处理后的 SurfaceTexture，不使用 RAW。\n采集 "+String.format(Locale.US,"%.1f",cameraFps)+" FPS / 显示 "+String.format(Locale.US,"%.1f",renderedFps)+" FPS\nISO "+iso+" / "+String.format(Locale.US,"%.2f",exposure/1e6)+" ms\n"+preview.orientationInfo()+"\n所有运算在手机本地完成。颜色不是食品安全检测。").setPositiveButton("关闭",null).show();break;
+                case 7:chooseRotation();break;
             }
         }).show();
+    }
+    private void chooseRotation(){
+        if(awaiting||saving){showHint("请先完成校准或保存");return;}
+        new AlertDialog.Builder(this).setTitle("画面方向修正")
+            .setSingleChoiceItems(new String[]{"自动方向（推荐）","额外顺时针 90°","额外旋转 180°","额外逆时针 90°"},rotationOffset/90,(d,n)->{
+                rotationOffset=n*90;preview.rotationOffset(rotationOffset);persist();d.dismiss();
+                showHint("方向已调整；画面保持原始比例，锁定的 RGB 增益不变。");
+            }).setNegativeButton("取消",null).show();
     }
     private void chooseMode(){
         List<String> labels=new ArrayList<>(Arrays.asList("自动均衡 · 优先 ≥60fps，再选高分辨率","帧率优先 · 最高公布 FPS","分辨率优先 · 最大预览流"));

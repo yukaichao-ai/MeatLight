@@ -1,4 +1,4 @@
-# MeatLight · 全屏实时色彩校正 0.3.0-alpha1
+# MeatLight · 全屏实时色彩校正 0.3.1-alpha1
 
 Android 原生相机工具，不联网，不使用 RAW，不上传照片。实时取景优先：Camera2 单路 ISP 预览 SurfaceTexture → OpenGL 外部纹理（OES）→ GPU 片元着色器 → 全屏实时显示；每一帧都应用线性 RGB 增益，不进行常态 CPU 像素回读、YUV 软件转换或固定帧率节流。旧 0.2 RAW 版本保留于 Git 历史。
 
@@ -25,3 +25,6 @@ JDK 17 / Gradle 8.9 / AGP 8.7.3 / Android SDK 35，Android 6.0+。GitHub Actions
 
 ## 验收
 静态测试检查增益锁定、异常样点、Gamma、预览性能选择、取景裁切和旋转坐标。APK 编译与签名由 CI 检查，实际 60/90/120 FPS、不同设备取景方向、AWB 锁和补光效果必须真机验证。详见 docs/LIVE-VALIDATION.md。
+
+## 0.3.1 方向修复
+SurfaceTexture 已含相机旋转时，仅补偿剩余角度。统一 UV、裁切、取景比例、触摸取样与保存；按变换后有效像素尺寸计算比例。设置 → 画面方向修正 可选择额外 0/90/180/270°，参数本地保存，不影响锁定校准增益。关于页面显示纹理角度、剩余补偿及输出尺寸。64 组旋转组合回归验证。个别 HAL 真机方向仍需验证。

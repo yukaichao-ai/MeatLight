@@ -57,7 +57,42 @@ public final class FastColor {
         int dw=Math.max(1,Math.min(w,Math.round(h*b))),dh=Math.max(1,Math.min(h,Math.round(w/b)));
         return new Geometry((w-dw)/2,(h-dh)/2,dw,dh,1,1);
     }
+    public static int normalizeRotation(int degrees){return ((degrees%360)+360)%360;}
+    /** The producer transform includes the GL Y flip and usually the camera sensor rotation.
+     * For rear camera buffers, undo the Y flip when reading its first basis vector.
+     * Scale and crop are kept in the original matrix, not removed by this detection. */
+    public static int textureRotation(float[] m){
+        float x=m[0],y=-m[1];
+        if(Math.abs(x)+Math.abs(y)<1e-6f)return 0;
+        if(Math.abs(x)>=Math.abs(y))return x>=0?0:180;
+        return y>=0?90:270;
+    }
+    public static final class Mapping {
+        public final float[] matrix;
+        public final int width,height,textureRotation,residualRotation,totalRotation;
+        Mapping(float[] m,int w,int h,int t,int r,int d){matrix=m;width=w;height=h;textureRotation=t;residualRotation=r;totalRotation=d;}
+        public float[] uv(float x,float y){return new float[]{matrix[0]*x+matrix[4]*y+matrix[12],matrix[1]*x+matrix[5]*y+matrix[13]};}
+    }
+    /**
+     * Screen top-left UV -> actual external texture UV.
+     * Camera transform M already contains a producer rotation; apply only the residual.
+     * Derive the output dimensions from the composed pixel-space basis, including crop.
+     * Every caller (preview, tap calibration and snapshot) uses the same mapping.
+     */
+    public static Mapping mapping(float[] m,int sw,int sh,int desired,int offset){
+        int total=normalizeRotation(desired+offset),producer=textureRotation(m),residual=normalizeRotation(total-producer);
+        float[] a=sourceUv(0,0,residual),b=sourceUv(1,0,residual),c=sourceUv(0,1,residual);
+        float ax=b[0]-a[0],ay=b[1]-a[1],bx=c[0]-a[0],by=c[1]-a[1];
+        float[] combined=new float[16];
+        combined[0]=m[0]*ax+m[4]*ay;combined[1]=m[1]*ax+m[5]*ay;
+        combined[4]=m[0]*bx+m[4]*by;combined[5]=m[1]*bx+m[5]*by;
+        combined[12]=m[0]*a[0]+m[4]*a[1]+m[12];combined[13]=m[1]*a[0]+m[5]*a[1]+m[13];
+        combined[10]=1;combined[15]=1;
+        int w=Math.max(1,(int)Math.round(Math.hypot(combined[0]*sw,combined[1]*sh)));
+        int h=Math.max(1,(int)Math.round(Math.hypot(combined[4]*sw,combined[5]*sh)));
+        return new Mapping(combined,w,h,producer,residual,total);
+    }
     public static float[] sourceUv(float x,float y,int rotation){
-        switch(rotation){case 90:return new float[]{y,x};case 180:return new float[]{1-x,y};case 270:return new float[]{1-y,1-x};default:return new float[]{x,1-y};}
+        switch(normalizeRotation(rotation)){case 90:return new float[]{y,x};case 180:return new float[]{1-x,y};case 270:return new float[]{1-y,1-x};default:return new float[]{x,1-y};}
     }
 }
