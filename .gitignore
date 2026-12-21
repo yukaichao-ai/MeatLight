@@ -12,3 +12,9 @@ app/build/
 *.pem
 *.key
 .DS_Store
+
+# Private signing material (never commit)
+*keystore-base64.txt
+*keystore-password.txt
+*signing-private*/
+.env

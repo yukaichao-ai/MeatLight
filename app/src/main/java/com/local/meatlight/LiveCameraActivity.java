@@ -201,7 +201,7 @@ public final class LiveCameraActivity extends Activity {
                 case 3:locked=false;awaiting=false;gain=new float[]{1,1,1};strength=1;ev=0;if(camera!=null)camera.awb(false,false);persist();style();refreshControls();showHint("已重置，点击中性参考物校准。");break;
                 case 4:restart();break;
                 case 5:startActivity(new Intent(this,MainActivity.class));break;
-                case 6:new AlertDialog.Builder(this).setTitle("MeatLight 0.3.1-alpha1").setMessage("Camera2 · GPU 实时色彩校正\n相机数据：ISP 处理后的 SurfaceTexture，不使用 RAW。\n采集 "+String.format(Locale.US,"%.1f",cameraFps)+" FPS / 显示 "+String.format(Locale.US,"%.1f",renderedFps)+" FPS\nISO "+iso+" / "+String.format(Locale.US,"%.2f",exposure/1e6)+" ms\n"+preview.orientationInfo()+"\n所有运算在手机本地完成。颜色不是食品安全检测。").setPositiveButton("关闭",null).show();break;
+                case 6:new AlertDialog.Builder(this).setTitle("MeatLight 0.3.1").setMessage("Camera2 · GPU 实时色彩校正\n相机数据：ISP 处理后的 SurfaceTexture，不使用 RAW。\n采集 "+String.format(Locale.US,"%.1f",cameraFps)+" FPS / 显示 "+String.format(Locale.US,"%.1f",renderedFps)+" FPS\nISO "+iso+" / "+String.format(Locale.US,"%.2f",exposure/1e6)+" ms\n"+preview.orientationInfo()+"\n所有运算在手机本地完成。颜色不是食品安全检测。").setPositiveButton("关闭",null).show();break;
                 case 7:chooseRotation();break;
             }
         }).show();

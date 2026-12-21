@@ -11,13 +11,17 @@ rm -rf build/classes build/dex build/generated build/compiled-res.zip
 mkdir -p build/classes build/dex build/generated
 sed 's/<manifest /<manifest package="com.local.meatlight" /' app/src/main/AndroidManifest.xml > build/AndroidManifest.xml
 "$BT/aapt2" compile --dir app/src/main/res -o build/compiled-res.zip
-"$BT/aapt2" link --java build/generated -R build/compiled-res.zip -o build/base.apk -I "$JAR" --manifest build/AndroidManifest.xml --min-sdk-version 23 --target-sdk-version 34 --version-code 5 --version-name 0.3.1-alpha1 -A app/src/main/assets
+"$BT/aapt2" link --java build/generated -R build/compiled-res.zip -o build/base.apk -I "$JAR" --manifest build/AndroidManifest.xml --min-sdk-version 23 --target-sdk-version 34 --version-code 6 --version-name 0.3.1 -A app/src/main/assets
 javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$JAR" -d build/classes $(find app/src/main/java build/generated -name '*.java')
 "$BT/d8" --min-api 23 --lib "$JAR" --output build/dex $(find build/classes -name '*.class')
 cp build/base.apk build/unsigned.apk
 (cd build/dex && zip -q ../unsigned.apk classes*.dex)
 "$BT/zipalign" -f 4 build/unsigned.apk build/aligned.apk
-if [ ! -f build/debug.keystore ]; then keytool -genkeypair -keystore build/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Local Development,C=US'; fi
-"$BT/apksigner" sign --ks build/debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out build/MeatLight-v0.3.1-alpha1.apk build/aligned.apk
-"$BT/apksigner" verify --verbose build/MeatLight-v0.3.1-alpha1.apk
-echo "构建完成：$(pwd)/build/MeatLight-v0.3.1-alpha1.apk"
+if [[ -n "${MEATLIGHT_KEYSTORE:-}" || -n "${MEATLIGHT_KEYSTORE_PASSWORD:-}" ]]; then
+  bash scripts/sign-apk.sh build/aligned.apk build/MeatLight-v0.3.1.apk
+else
+  if [ ! -f build/debug.keystore ]; then keytool -genkeypair -keystore build/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Local Development,C=US'; fi
+  "$BT/apksigner" sign --ks build/debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out build/MeatLight-v0.3.1-debug.apk build/aligned.apk
+  "$BT/apksigner" verify --verbose build/MeatLight-v0.3.1-debug.apk
+  echo '仅本地调试签名，不可用于正式发布'
+fi

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="400" viewBox="0 0 940 400" role="img" aria-labelledby="title desc">
+<title id="title">生鲜灯白平衡校正原理</title><desc id="desc">紫红灯使中性参考板偏色，软件估计并锁定RGB增益，白色参考物接近中性，示意而非实测。</desc>
+<rect width="940" height="400" rx="18" fill="#f3f5f2"/><g font-family="sans-serif" fill="#192b25">
+<text x="30" y="39" font-weight="bold" font-size="23">生鲜灯白平衡校正 · 原理示意</text>
+<text x="30" y="66" font-size="14" fill="#51675c">选中性参考物 → 估计通道偏差 → 锁定 RGB 增益 → 实时显示</text>
+<rect x="30" y="88" width="264" height="238" rx="12" fill="#fff" stroke="#c6d3cc"/>
+<text x="48" y="113" font-size="18" font-weight="bold">01  紫红光照</text>
+<rect x="48" y="129" width="228" height="126" rx="8" fill="#c994ce"/>
+<path d="M72 181 Q82 147 126 159 Q169 144 205 169 Q235 185 248 211 Q221 244 175 237 Q135 249 87 225Z" fill="#ae437e"/>
+<path d="M96 192 Q141 177 166 202 T224 199 M96 216 Q142 207 186 225" fill="none" stroke="#e5a6cd" stroke-width="5" stroke-linecap="round"/>
+<rect x="53" y="263" width="21" height="21" rx="4" fill="#d656cc"/><text x="82" y="279" font-size="13">白板偏色 RGB 214 / 86 / 204</text>
+<text x="48" y="305" font-size="13" fill="#51675c">绿色响应显著偏弱</text>
+<path d="M303 207H328m-9-9 9 9-9 9" stroke="#557564" stroke-width="2" fill="none"/>
+<rect x="338" y="88" width="264" height="238" rx="12" fill="#fff" stroke="#c6d3cc"/>
+<text x="356" y="113" font-size="18" font-weight="bold">02  参考点校准</text>
+<text x="356" y="139" font-size="13" fill="#51675c">在近似线性 RGB 中估计比例</text>
+<g font-size="14"><text x="356" y="170">R</text><rect x="380" y="157" width="171" height="15" rx="3" fill="#d45454"/><text x="558" y="170">214</text>
+<text x="356" y="199">G</text><rect x="380" y="186" width="69" height="15" rx="3" fill="#4a9e69"/><text x="558" y="199">86</text>
+<text x="356" y="228">B</text><rect x="380" y="215" width="163" height="15" rx="3" fill="#527fc8"/><text x="558" y="228">204</text></g>
+<rect x="356" y="248" width="228" height="36" rx="7" fill="#e5f0e8"/><text x="470" y="271" font-size="16" font-weight="bold" text-anchor="middle">🔒 固定 R / G / B 增益</text>
+<text x="356" y="305" font-size="13" fill="#51675c">切换画面不重新估算</text>
+<path d="M611 207H636m-9-9 9 9-9 9" stroke="#557564" stroke-width="2" fill="none"/>
+<rect x="646" y="88" width="264" height="238" rx="12" fill="#fff" stroke="#c6d3cc"/>
+<text x="664" y="113" font-size="18" font-weight="bold">03  GPU 实时补偿</text>
+<rect x="664" y="129" width="228" height="126" rx="8" fill="#d4d5ce"/>
+<path d="M688 181 Q698 147 742 159 Q785 144 821 169 Q851 185 864 211 Q837 244 791 237 Q751 249 703 225Z" fill="#b36d67"/>
+<path d="M712 192 Q757 177 782 202 T840 199 M712 216 Q758 207 802 225" fill="none" stroke="#edd5ca" stroke-width="5" stroke-linecap="round"/>
+<rect x="669" y="263" width="21" height="21" rx="4" fill="#d4d4d4"/><text x="698" y="279" font-size="13">中性参考物接近灰白</text>
+<text x="664" y="305" font-size="13" fill="#51675c">对每帧应用同一增益</text>
+<text x="30" y="363" font-size="14" fill="#51675c">示意图，非肉品实测数据。光谱缺失或通道饱和无法通过软件完整恢复；颜色不是食品安全检测。</text></g></svg>
